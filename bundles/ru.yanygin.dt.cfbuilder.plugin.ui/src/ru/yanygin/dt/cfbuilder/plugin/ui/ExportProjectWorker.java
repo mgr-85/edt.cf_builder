@@ -138,21 +138,21 @@ public class ExportProjectWorker extends BaseProjectWorker {
 				
 				switch (projectInfo.getFileType()) {
 					case SIMPLE:
-						v8Launcher.second.importConfigurationFromXml(v8Launcher.first,
+						v8Launcher.second.importFullXmlToInfobase(v8Launcher.first,
 								projectInfo.getDeploymentInfobase(), ConfigurationFilesFormat.HIERARCHICAL, arguments,
 								temptXMLPath);
 						break;
-					
+
 					case DISTRIBUTION:
-						v8Launcher.second.importConfigurationFromXml(v8Launcher.first,
+						v8Launcher.second.importFullXmlToInfobase(v8Launcher.first,
 								projectInfo.getDeploymentInfobase(), ConfigurationFilesFormat.HIERARCHICAL, arguments,
 								temptXMLPath);
-						
+
 						if (!checkJobStatus(Messages.Actions_UpdateInfobase, monitor)) {
 							return;
 						}
-						v8Launcher.second.updateInfobase(v8Launcher.first, projectInfo.getDeploymentInfobase(), null,
-								arguments);
+						v8Launcher.second.updateDatabaseConfiguration(v8Launcher.first,
+								projectInfo.getDeploymentInfobase(), null, arguments);
 						break;
 					
 					case EXTENSION:
@@ -209,7 +209,7 @@ public class ExportProjectWorker extends BaseProjectWorker {
 	
 	private void exportConfigurationToCfSimple(ProjectInfo destinationFile) throws RuntimeExecutionException {
 		
-		v8Launcher.second.exportConfigurationToFile(v8Launcher.first, projectInfo.getDeploymentInfobase(),
+		v8Launcher.second.exportCfFromInfobase(v8Launcher.first, projectInfo.getDeploymentInfobase(),
 				buildArguments(projectInfo.getDeploymentInfobase()), null, destinationFile.getPath());
 		
 	}

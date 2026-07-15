@@ -136,11 +136,11 @@ public class ImportProjectWorker extends BaseProjectWorker {
 
         InfobaseUpdateDialogBasedCallback updateCallback = new InfobaseUpdateDialogBasedCallback(parentShell,
             getV8projectManager(), getCompareEditorInputFactory(), getComparisonManager(), monitoringEventDispatcher,
-            workspaceOrchestrator, qualifiedNameFilePathConverter);
+            workspaceOrchestrator, qualifiedNameFilePathConverter, getInfobaseSynchronizationStateManager());
 		updateCallback.setAllowOverrideConflict(false);
 
 		try {
-			getInfobaseSynchronizationManager().pullInfobaseChanges(getProjectReferenceFromWorkspace(projectName),
+			getInfobaseSynchronizationManager().retrieveInfobaseChanges(getProjectReferenceFromWorkspace(projectName),
                 projectInfo.getDeploymentInfobase(), updateCallback, true, monitor);
 		} catch (InfobaseSynchronizationException e) {
 			jobStatus = Activator.createErrorStatus(e);
@@ -180,7 +180,7 @@ public class ImportProjectWorker extends BaseProjectWorker {
 	}
 
 	private void importConfigurationFromCf(ProjectInfo sourceFile) throws RuntimeExecutionException {
-		v8Launcher.second.importConfigurationFromCf(v8Launcher.first, projectInfo.getDeploymentInfobase(),
+		v8Launcher.second.importCfToInfobase(v8Launcher.first, projectInfo.getDeploymentInfobase(),
 				buildArguments(projectInfo.getDeploymentInfobase()), sourceFile.getPath());
 	}
 
@@ -225,7 +225,7 @@ public class ImportProjectWorker extends BaseProjectWorker {
 
 		RuntimeExecutionArguments arguments = new RuntimeExecutionArguments();
 
-		v8Launcher.second.exportConfigurationToXml(v8Launcher.first, projectInfo.getDeploymentInfobase(),
+		v8Launcher.second.exportFullXmlFromInfobase(v8Launcher.first, projectInfo.getDeploymentInfobase(),
 				ConfigurationFilesFormat.HIERARCHICAL, ConfigurationFilesKind.PLAIN_FILES, arguments, temptXMLPath);
 
 		changeSupportMode(temptXMLPath);

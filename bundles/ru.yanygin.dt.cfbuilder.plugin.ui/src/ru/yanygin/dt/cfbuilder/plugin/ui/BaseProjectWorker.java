@@ -43,17 +43,19 @@ import com._1c.g5.v8.dt.platform.services.core.infobases.IInfobaseManager;
 import com._1c.g5.v8.dt.platform.services.core.infobases.InfobaseAssociationSettings;
 import com._1c.g5.v8.dt.platform.services.core.infobases.InfobaseReferences;
 import com._1c.g5.v8.dt.platform.services.core.infobases.sync.IInfobaseSynchronizationManager;
-import com._1c.g5.v8.dt.platform.services.core.infobases.sync.InfobaseSynchronizationException;
+import com._1c.g5.v8.dt.platform.services.core.infobases.sync.v2.IInfobaseSynchronizationStateManager;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.RuntimeInstallations;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.environments.IResolvableRuntimeInstallation;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.environments.IResolvableRuntimeInstallationManager;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.environments.MatchingRuntimeNotFound;
+import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.ComponentExecutorInfo;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.ILaunchableRuntimeComponent;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.IRuntimeComponentManager;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.IRuntimeComponentTypes;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.IThickClientLauncher;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.RuntimeExecutionArguments;
 import com._1c.g5.v8.dt.platform.services.core.runtimes.execution.RuntimeExecutionException;
+import com._1c.g5.v8.dt.platform.services.model.AppArch;
 import com._1c.g5.v8.dt.platform.services.model.CreateInfobaseArguments;
 import com._1c.g5.v8.dt.platform.services.model.InfobaseReference;
 import com._1c.g5.v8.dt.platform.services.model.InfobaseType;
@@ -139,15 +141,19 @@ public abstract class BaseProjectWorker {
 
 		IResolvableRuntimeInstallationManager resolvableRuntimeInstallationManager = getResolvableRuntimeInstallationManager();
 
-		IResolvableRuntimeInstallation resolvableRuntimeInstallation = resolvableRuntimeInstallationManager
-				.getDefault(RuntimeInstallations.ENTERPRISE_PLATFORM, getProjectV8Version().toString());
-
 		try {
-			v8Launcher = runtimeComponentManager.getComponentAndExecutor(
-					resolvableRuntimeInstallation.get(IRuntimeComponentTypes.THICK_CLIENT),
-					IRuntimeComponentTypes.THICK_CLIENT);
+			IResolvableRuntimeInstallation resolvableRuntimeInstallation = resolvableRuntimeInstallationManager
+					.resolveByVersionOrMask(RuntimeInstallations.ENTERPRISE_PLATFORM, getProjectV8Version().toString());
 
-		} catch (MatchingRuntimeNotFound e) {
+			ComponentExecutorInfo<ILaunchableRuntimeComponent, IThickClientLauncher> componentExecutor = runtimeComponentManager
+					.resolveExecutor(ILaunchableRuntimeComponent.class, IThickClientLauncher.class,
+							resolvableRuntimeInstallation.resolve(List.of(IRuntimeComponentTypes.THICK_CLIENT),
+									AppArch.AUTO),
+							IRuntimeComponentTypes.THICK_CLIENT);
+
+			v8Launcher = Pair.newPair(componentExecutor.getComponent(), componentExecutor.getExecutor());
+
+		} catch (MatchingRuntimeNotFound | RuntimeExecutionException e) {
 			jobStatus = Activator.createErrorStatus(e);
 			Activator.log(jobStatus);
 		}
@@ -172,7 +178,7 @@ public abstract class BaseProjectWorker {
 		IInfobaseAccessManager infobaseAccessManager = getInfobaseAccessManager();
 
 		try {
-			IInfobaseAccessSettings settings = infobaseAccessManager.getSettings(infobase);
+			IInfobaseAccessSettings settings = infobaseAccessManager.resolveSettings(infobase);
 
 			arguments.setAccess(settings.access());
 			arguments.setUsername(settings.userName());
@@ -345,7 +351,7 @@ public abstract class BaseProjectWorker {
 
 		} else {
 
-			List<Section> infoBasesSection = getInfobaseManager().getAll(true);
+			List<Section> infoBasesSection = getInfobaseManager().getAll();
 
 			infoBasesSection.forEach(ib -> {
 				if (ib instanceof InfobaseReference && ((InfobaseReference) ib).getInfobaseType() != InfobaseType.WEB)
@@ -378,23 +384,26 @@ public abstract class BaseProjectWorker {
 		try {
             InfobaseUpdateDialogBasedCallback confirm = new InfobaseUpdateDialogBasedCallback(parentShell,
                 v8projectManager, compareEditorInputFactory, getComparisonManager(), monitoringEventDispatcher,
-                workspaceOrchestrator, qualifiedNameFilePathConverter);
+                workspaceOrchestrator, qualifiedNameFilePathConverter, getInfobaseSynchronizationStateManager());
 			confirm.setAllowOverrideConflict(true);
 
-			boolean progressIsOk = true;
+			IStatus syncStatus;
 
 			if (fullLoad || linkIBToProject) {
-				progressIsOk = infobaseSynchroManager.reloadInfobase(deployProject, infobase, confirm, true, monitor);
+				syncStatus = infobaseSynchroManager.reloadInfobase(deployProject, infobase, confirm, true, monitor);
 			} else {
-				progressIsOk = infobaseSynchroManager.updateInfobase(deployProject, infobase, confirm, true, monitor);
+				syncStatus = infobaseSynchroManager.updateInfobase(deployProject, infobase, confirm, true, monitor);
 			}
 			monitor.subTask("");
-			if (!progressIsOk || monitor.isCanceled()) {
+			if (monitor.isCanceled() || syncStatus.getSeverity() == IStatus.CANCEL) {
 				jobStatus = Activator.createCancelStatus(Messages.Status_OperationAbortByUser);
+				Activator.log(jobStatus);
+			} else if (!syncStatus.isOK()) {
+				jobStatus = syncStatus;
 				Activator.log(jobStatus);
 			}
 
-		} catch (UnsupportedVersionException | InfobaseSynchronizationException e) {
+		} catch (UnsupportedVersionException e) {
 			jobStatus = Activator.createErrorStatus(e);
 			Activator.log(jobStatus);
 		}
@@ -410,7 +419,7 @@ public abstract class BaseProjectWorker {
 		IInfobaseAssociationContextProvider infobaseAssociationContextProvider = getInfobaseAssociationContextProvider();
 
 		infobaseAssociationManager.associate(project, infobase,
-				new InfobaseAssociationSettings(true, true, infobaseAssociationContextProvider.get(project)));
+				new InfobaseAssociationSettings(true, infobaseAssociationContextProvider.get(project)));
 	}
 
 	public static List<Version> getRuntimeV8SupportedVersions() {
@@ -527,6 +536,14 @@ public abstract class BaseProjectWorker {
 		IInfobaseManager infobaseManager = infobaseManagerSupplier.get();
 		infobaseManagerSupplier.close();
 		return infobaseManager;
+	}
+
+	protected IInfobaseSynchronizationStateManager getInfobaseSynchronizationStateManager() {
+		ServiceSupplier<IInfobaseSynchronizationStateManager> stateManagerSupplier = ServiceAccess
+				.supplier(IInfobaseSynchronizationStateManager.class, Activator.getDefault());
+		IInfobaseSynchronizationStateManager stateManager = stateManagerSupplier.get();
+		stateManagerSupplier.close();
+		return stateManager;
 	}
 
 	protected IInfobaseSynchronizationManager getInfobaseSynchronizationManager() {

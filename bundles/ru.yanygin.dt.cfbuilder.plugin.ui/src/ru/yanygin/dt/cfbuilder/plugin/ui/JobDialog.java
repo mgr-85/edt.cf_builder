@@ -689,12 +689,13 @@ public class JobDialog extends Dialog {
 		
 		IInfobaseManager infobaseManager = BaseProjectWorker.getInfobaseManager();
 		
-		InfobaseSelectDialog ibSelectDialog = new InfobaseSelectDialog(parentShell, infobaseManager, selectedInfobase);
+		InfobaseSelectDialog ibSelectDialog = new InfobaseSelectDialog(parentShell, infobaseManager, selectedInfobase,
+				null, null);
 		int isSelected = ibSelectDialog.open();
 		InfobaseReference ibSelected = null;
-		
+
 		if (isSelected == 0)
-			ibSelected = ibSelectDialog.getLastSelectedInfobase();
+			ibSelected = ibSelectDialog.getSelectedInfobase().orElse(null);
 		
 		return ibSelected;
 	}
