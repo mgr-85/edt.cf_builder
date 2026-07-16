@@ -16,7 +16,10 @@ rm -rf "$BUILD"
 mkdir -p "$BUILD/classes"
 
 # classpath = все бандлы работающей EDT (точные версии из bundles.info), Windows-пути через ';'
-CP=$(grep -v '^#' "$BUNDLES_INFO" | awk -F, '{print $3}' | grep '\.jar' | sed 's|^file:/||' | paste -sd';' -)
+# пути в bundles.info бывают абсолютными (file:/C:/...) и относительными от каталога установки (osgi.install.area = 1cedt)
+INSTALL_DIR=$(cygpath -m "$EDT_HOME")
+CP=$(grep -v '^#' "$BUNDLES_INFO" | awk -F, '{print $3}' | grep '\.jar' \
+  | sed -e 's|^file:/||' -e "s|^\.\./|$INSTALL_DIR/../|" -e "s|^plugins/|$INSTALL_DIR/plugins/|" | paste -sd';' -)
 
 # единый argfile: пути в кавычках, прямые слэши (обратные слэши в argfile — escape)
 {
@@ -28,6 +31,9 @@ CP=$(grep -v '^#' "$BUNDLES_INFO" | awk -F, '{print $3}' | grep '\.jar' | sed 's
 } > "$BUILD/javac.args"
 
 "$JDK/bin/javac.exe" "@$(cygpath -m "$BUILD/javac.args")"
+
+# ресурсы из src (messages*.properties и т.п.) — javac их не копирует
+(cd "$PLUGIN/src" && find . -type f ! -name '*.java' -exec cp --parents {} "$BUILD/classes/" \;)
 
 # упаковка jar: классы + ресурсы плагина
 QUALIFIER=$(date +%Y%m%d%H%M)
